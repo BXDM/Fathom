@@ -52,7 +52,7 @@ function Rank({ an, mode }: { an: Analysis; mode: "light" | "dark" }) {
           >
             <span className="t3 num">{i + 1}</span>
             <span style={{ minWidth: 0 }}>
-              <div className="name-cell"><NodeIcon dir={d.dir} ext={d.ext} mode={mode} /><span className="ell">{d.name}</span></div>
+              <div className="name-cell"><NodeIcon dir={d.dir} ext={d.ext} name={d.name} mode={mode} /><span className="ell">{d.name}</span></div>
               <div className="sub path-tail"><bdi>{d.dirPath}</bdi></div>
             </span>
             <span style={{ textAlign: "right" }}>

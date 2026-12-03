@@ -1,24 +1,13 @@
 // 公共小组件：文件/目录图标、用途标签、属性标记
 import { FLAG_COMPRESSED, FLAG_LINK, FLAG_META, FLAG_REPARSE, FLAG_SPARSE } from "../api";
-import { catColor, catDef, extColor, type Mode } from "../theme/tokens";
+import { folderIconUrl, nodeIconUrl } from "../icons/fileIcons";
+import { catColor, catDef, type Mode } from "../theme/tokens";
 
-export function FolderIcon() {
-  return (
-    <svg className="ficon" viewBox="0 0 16 16" aria-hidden>
-      <path d="M1.5 4.2c0-.7.5-1.2 1.2-1.2h3.4l1.4 1.5h5.8c.7 0 1.2.5 1.2 1.2v6.6c0 .7-.5 1.2-1.2 1.2H2.7c-.7 0-1.2-.5-1.2-1.2z" fill="#E8B54A" />
-    </svg>
-  );
+export function FolderIcon({ name }: { name?: string }) {
+  return <img className="ficon" src={folderIconUrl(name)} alt="" draggable={false} />;
 }
-export function FileIcon({ color }: { color: string }) {
-  return (
-    <svg className="ficon" viewBox="0 0 16 16" aria-hidden>
-      <path d="M3.5 1.5h6l3 3v10h-9z" fill={color} opacity=".9" />
-      <path d="M9.5 1.5v3h3" fill="none" stroke="#fff" strokeOpacity=".6" />
-    </svg>
-  );
-}
-export function NodeIcon({ dir, ext, mode }: { dir: boolean; ext?: string; mode: Mode }) {
-  return dir ? <FolderIcon /> : <FileIcon color={extColor(ext || "", mode)} />;
+export function NodeIcon({ dir, ext, name }: { dir: boolean; ext?: string; name?: string; mode?: Mode }) {
+  return <img className="ficon" src={nodeIconUrl(dir, ext, name)} alt="" draggable={false} />;
 }
 
 export function CatChip({ cat, mode }: { cat?: string; mode: Mode }) {

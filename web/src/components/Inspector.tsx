@@ -61,7 +61,7 @@ export function Inspector() {
       <div className="pane-head"><span className="pane-title">检查器</span><span className="pane-sub">{n.dir ? "目录" : "文件"}</span></div>
       <div className="insp-body">
         <div>
-          <div className="insp-name"><NodeIcon dir={n.dir} ext={n.ext} mode={mode} /><span>{n.name}</span></div>
+          <div className="insp-name"><NodeIcon dir={n.dir} ext={n.ext} name={n.name} mode={mode} /><span>{n.name}</span></div>
           <div className="insp-path">{n.path}</div>
         </div>
         <div>

@@ -54,7 +54,7 @@ function Row({ n, whole, sub, onOpen, onMore }: { n: NodeInfo; whole: number; su
   ].join(" · ");
   return (
     <div className="m-row" onClick={onOpen}>
-      <NodeIcon dir={n.dir} ext={n.ext} mode={mode} />
+      <NodeIcon dir={n.dir} ext={n.ext} name={n.name} />
       <div className="m-row-body">
         <div className="m-row-l1">
           <span className="m-name ell">{n.name}</span>
@@ -545,7 +545,7 @@ function Sheet({ id, onClose, onBrowse }: { id: number; onClose: () => void; onB
         {n && (
           <>
             <div className="m-sh-head">
-              <NodeIcon dir={n.dir} ext={n.ext} mode={mode} />
+              <NodeIcon dir={n.dir} ext={n.ext} name={n.name} />
               <div className="m-sh-title">
                 <b>{n.name}</b>
                 <span className="mono">{n.path}</span>

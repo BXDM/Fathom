@@ -13,6 +13,7 @@ import {
 } from "../theme/tokens";
 import { DEBUG_NO_TREEMAP } from "../debugFlags";
 import { HEADER, hitTest, layoutTreemap, type LRect } from "./squarify";
+import { iconImage, nodeIconUrl } from "../icons/fileIcons";
 
 const ellipsis = new Map<string, string>();
 function fit(ctx: CanvasRenderingContext2D, text: string, maxW: number): string {
@@ -48,7 +49,21 @@ function rr(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: n
   else ctx.roundRect(x, y, w, h, r);
 }
 
-function draw(cv: HTMLCanvasElement, rects: LRect[], p: Palette, cm: ColorMode, W: number, H: number) {
+// 大块文件 / 未展开目录：在名称下方居中画类型图标，一眼看出是视频、压缩包还是文件夹
+// 放不下居中图标的中等块：右下角画一个小图标
+const ICON_MIN = 22, ICON_MAX = 96, TEXT_H = 34, CORNER = 18;
+function drawIcon(ctx: CanvasRenderingContext2D, r: LRect, onLoad: () => void) {
+  const room = Math.min(r.w - 12, r.h - TEXT_H - 8);
+  const s = Math.min(ICON_MAX, Math.floor(room * 0.6));
+  const corner = s < ICON_MIN;
+  if (corner && (r.w < 34 || r.h < TEXT_H + CORNER + 4)) return;
+  const im = iconImage(nodeIconUrl(r.kind !== "leaf", r.node.ext, r.node.name), onLoad);
+  if (!im) return;
+  if (corner) ctx.drawImage(im, r.x + r.w - CORNER - 5, r.y + r.h - CORNER - 5, CORNER, CORNER);
+  else ctx.drawImage(im, r.x + (r.w - s) / 2, r.y + TEXT_H + (r.h - TEXT_H - s) / 2, s, s);
+}
+
+function draw(cv: HTMLCanvasElement, rects: LRect[], p: Palette, cm: ColorMode, W: number, H: number, onIcon: () => void) {
   const dpr = devicePixelRatio || 1;
   cv.width = Math.round(W * dpr);
   cv.height = Math.round(H * dpr);
@@ -99,6 +114,7 @@ function draw(cv: HTMLCanvasElement, rects: LRect[], p: Palette, cm: ColorMode, 
         }
       }
     }
+    if (r.kind === "leaf" || r.kind === "more") drawIcon(ctx, r, onIcon);
   }
 }
 
@@ -151,6 +167,8 @@ export default function TreemapChart({ root, touch, onPick }: { root: number; to
   const [loading, setLoading] = useState(false);
   const [hover, setHover] = useState(-1);
   const [tip, setTip] = useState<TooltipData | null>(null);
+  const [iconGen, setIconGen] = useState(0); // 图标图片加载完后重绘
+  const onIcon = useCallback(() => setIconGen((g) => g + 1), []);
 
   useEffect(() => {
     const el = boxRef.current!;
@@ -185,8 +203,8 @@ export default function TreemapChart({ root, touch, onPick }: { root: number; to
 
   useEffect(() => {
     if (DEBUG_NO_TREEMAP || !baseRef.current || !hasSize) return;
-    draw(baseRef.current, rects, pal, cm, size.w, size.h);
-  }, [rects, pal, cm, size, hasSize]);
+    draw(baseRef.current, rects, pal, cm, size.w, size.h, onIcon);
+  }, [rects, pal, cm, size, hasSize, iconGen, onIcon]);
 
   const selIdx = selected !== undefined ? indexById.get(selected) ?? -1 : -1;
   useEffect(() => {

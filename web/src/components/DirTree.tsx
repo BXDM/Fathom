@@ -227,7 +227,7 @@ export function DirTree() {
                   >
                     {loading.has(n.id) ? <LoadingOutlined style={{ fontSize: 9 }} /> : <CaretRightOutlined style={{ fontSize: 9 }} />}
                   </span>
-                  <FolderIcon />
+                  <FolderIcon name={n.name} />
                   <span className="ell">{n.name}</span>
                 </div>
                 <span className={`tsize num ${share < 0.05 && r.parent ? "t2" : ""}`}>{formatBytes(n.alloc)}</span>

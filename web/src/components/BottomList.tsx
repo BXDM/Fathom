@@ -56,7 +56,7 @@ export function BottomList({ root, rootAlloc, height }: { root: number; rootAllo
       title: "名称", key: "name", ellipsis: true,
       render: (_, n) => (
         <span className="name-cell">
-          <NodeIcon dir={n.dir} ext={n.ext} mode={mode} />
+          <NodeIcon dir={n.dir} ext={n.ext} name={n.name} mode={mode} />
           <span className="ell" title={n.name}>{n.name}</span>
           <Flags flags={n.flags} />
         </span>
