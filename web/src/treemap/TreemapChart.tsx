@@ -131,7 +131,8 @@ function drawOverlay(cv: HTMLCanvasElement, rects: LRect[], p: Palette, W: numbe
   }
 }
 
-export default function TreemapChart({ root }: { root: number }) {
+// touch：手机模式——没有悬停提示；单击落到当前视图的第一层（目录就进入、文件就看详情），交给 onPick
+export default function TreemapChart({ root, touch, onPick }: { root: number; touch?: boolean; onPick?: (id: number, dir: boolean) => void }) {
   const mode = useStore((s) => s.mode);
   const cm = useStore((s) => s.colorMode);
   const scanGen = useStore((s) => s.scanGen);
@@ -218,6 +219,7 @@ export default function TreemapChart({ root }: { root: number }) {
   };
 
   const onMove = (e: React.MouseEvent) => {
+    if (touch) return;
     const i = at(e);
     setHover(i);
     if (i < 0) return setTip(null);
@@ -250,10 +252,16 @@ export default function TreemapChart({ root }: { root: number }) {
         onMouseMove={onMove}
         onMouseLeave={() => { setHover(-1); setTip(null); }}
         onClick={(e) => {
-          const i = at(e);
+          let i = at(e);
+          if (touch) {
+            while (i >= 0 && rects[i].parent >= 0) i = rects[i].parent;
+            if (i >= 0 && rects[i].node.id >= 0) onPick?.(rects[i].node.id, rects[i].kind === "dir" || rects[i].kind === "more");
+            return;
+          }
           if (i >= 0 && rects[i].node.id >= 0) selectNode(rects[i].node.id, "treemap");
         }}
         onDoubleClick={(e) => {
+          if (touch) return;
           const i = at(e);
           if (i < 0) return;
           const r = rects[i];
@@ -265,6 +273,7 @@ export default function TreemapChart({ root }: { root: number }) {
           setTip(null);
         }}
         onContextMenu={(e) => {
+          if (touch) return e.preventDefault();
           const i = at(e);
           if (i < 0 || rects[i].node.id < 0) return e.preventDefault();
           const r = rects[i];
