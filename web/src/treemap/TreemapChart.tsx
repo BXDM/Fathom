@@ -14,7 +14,7 @@ import {
 import { DEBUG_NO_TREEMAP } from "../debugFlags";
 import { HEADER, hitTest, layoutTreemap, type LRect } from "./squarify";
 import { folderGlyphPath, glyphPath, kindOf, tagOf } from "../icons/fileTypes";
-import { dirHue, mute } from "./colors";
+import { dirHue } from "./colors";
 
 const ellipsis = new Map<string, string>();
 function fit(ctx: CanvasRenderingContext2D, text: string, maxW: number): string {
@@ -57,7 +57,7 @@ function computeFills(rects: LRect[], cm: ColorMode, p: Palette): string[] {
     } else if (cm === "category") c = catColor(r.node.cat, p.mode);
     else if (cm === "age") c = ageColor(r.node.age, p.mode);
     else c = r.kind === "leaf" ? kindOf(r.node.ext)[p.mode] : p.dirLeaf;
-    out[i] = mute(c, p.mode);
+    out[i] = c;
   }
   return out;
 }
