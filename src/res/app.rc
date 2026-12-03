@@ -1,0 +1,31 @@
+#pragma code_page(65001)
+#include <winver.h>
+
+1 24 "app.manifest"
+1 ICON "app.ico"
+
+VS_VERSION_INFO VERSIONINFO
+FILEVERSION 0,2,0,0
+PRODUCTVERSION 0,2,0,0
+FILEOS VOS_NT_WINDOWS32
+FILETYPE VFT_APP
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "080404b0"
+    BEGIN
+      VALUE "FileDescription", "Fathom 磁盘空间分析器"
+      VALUE "ProductName", "Fathom"
+      VALUE "FileVersion", "0.2.0"
+      VALUE "ProductVersion", "0.2.0"
+      VALUE "OriginalFilename", "Fathom.exe"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x0804, 1200
+  END
+END
+
+/* 前端资源（RCDATA，gzip），由 web/scripts/embed.mjs 生成 */
+#include "assets.rc"
