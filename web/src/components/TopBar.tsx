@@ -81,6 +81,7 @@ function CapacityBar() {
 
 export function TopBar() {
   const summary = useStore((s) => s.summary);
+  const linux = summary?.platform === "linux";
   const view = useStore((s) => s.view);
   const mode = useStore((s) => s.mode);
   const treemapRoot = useStore((s) => s.treemapRoot);
@@ -149,7 +150,7 @@ export function TopBar() {
             value={customPath}
             onChange={(e) => setCustomPath(e.target.value)}
             onPressEnter={() => scanPath && startScan(scanPath)}
-            placeholder="D:\Projects"
+            placeholder={linux ? "/home/用户名/目录" : "D:\\Projects"}
             style={{ width: 220 }}
             disabled={scanning}
           />

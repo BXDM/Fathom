@@ -24,7 +24,7 @@ export function StatusBar() {
       )}
       <span className="path mono ell" title={selectedPath?.path}>{selectedPath?.path}</span>
       <span className="eng">
-        {engine === "NTFS/MFT" ? "NTFS / MFT 引擎" : engine === "Generic" ? "Generic 引擎（Win32）" : "Fathom"}
+        {engine === "NTFS/MFT" ? "NTFS / MFT 引擎" : engine === "Generic" ? (summary?.platform === "linux" ? "Generic 引擎（Linux）" : "Generic 引擎（Win32）") : "Fathom"}
         {summary?.elevated === false && engine === "NTFS/MFT" ? " · 管理员授权仅用于扫描进程" : ""}
       </span>
     </footer>

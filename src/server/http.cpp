@@ -3,8 +3,13 @@
 
 #include "http.h"
 
+#ifdef _WIN32
 #include <bcrypt.h>
 #include <objbase.h>
+#else
+#include <sys/random.h>
+#include <sys/stat.h>
+#endif
 
 #include <chrono>
 #include <condition_variable>
@@ -19,10 +24,14 @@
 #include "../core/tree.h"
 #include "../core/analysis.h"
 #include "../core/classify.h"
-#include "../win/util.h"
+#include "../core/path.h"
 #include "../scan/scanner.h"
 #include "../win/shell.h"
+#ifdef _WIN32
 #include "../win/util.h"
+#else
+#include "../posix/util.h"
+#endif
 #include "assets.h"
 
 #ifndef FATHOM_VERSION
@@ -40,7 +49,14 @@ namespace {
 
 std::string randomToken() {
   uint8_t b[32];
+#ifdef _WIN32
   BCryptGenRandom(nullptr, b, sizeof b, BCRYPT_USE_SYSTEM_PREFERRED_RNG);
+#else
+  for (size_t got = 0; got < sizeof b;) {
+    ssize_t n = getrandom(b + got, sizeof b - got, 0);
+    if (n > 0) got += static_cast<size_t>(n);
+  }
+#endif
   static const char* hex = "0123456789abcdef";
   std::string s;
   for (auto c : b) {
@@ -135,9 +151,9 @@ struct AppServer::Impl {
     for (auto& b : builtinRules()) r.push_back(std::move(b));
     return r;
   }
-  std::wstring rulesFile() { return appDataDir() + L"\\rules.json"; }
+  std::wstring rulesFile() { return appDataDir() + static_cast<wchar_t>(kSep) + L"rules.json"; }
   void loadRules() {
-    FILE* f = _wfopen(rulesFile().c_str(), L"rb");
+    FILE* f = openFile(rulesFile(), "rb");
     if (!f) return;
     std::string body;
     char buf[4096];
@@ -158,11 +174,11 @@ struct AppServer::Impl {
     for (size_t i = 0; i < rs.size(); i++) o += (i ? ",\n  " : "\n  ") + jsonRule(rs[i], nullptr);
     o += "\n]\n";
     std::wstring tmp = rulesFile() + L".tmp";
-    FILE* f = _wfopen(tmp.c_str(), L"wb");
+    FILE* f = openFile(tmp, "wb");
     if (!f) return false;
     bool ok = std::fwrite(o.data(), 1, o.size(), f) == o.size();
     std::fclose(f);
-    return ok && MoveFileExW(tmp.c_str(), rulesFile().c_str(), MOVEFILE_REPLACE_EXISTING);
+    return ok && replaceFile(tmp, rulesFile());
   }
 
   void publish(std::string_view event, const std::string& data) {
@@ -184,6 +200,11 @@ struct AppServer::Impl {
     w.beginObj();
     w.kv("version", FATHOM_VERSION);
     w.kv("elevated", isElevated());
+#ifdef _WIN32
+    w.kv("platform", "windows");
+#else
+    w.kv("platform", "linux");
+#endif
     {
       std::lock_guard lk(scanMu);
       w.kv("state", std::string_view(state));
@@ -255,13 +276,21 @@ struct AppServer::Impl {
   }
 
   void runScan(std::wstring path, bool volumeRoot) {
+#ifdef _WIN32
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+#endif
     auto t0 = steady_clock::now();
     auto prog = [this](const ScanProgress& p) { onProgress(p); };
     try {
       ScanBatch b;
+#ifdef _WIN32
       bool ntfs = volumeRoot && _wcsicmp(fileSystemOf(path).c_str(), L"NTFS") == 0;
+#else
+      constexpr bool ntfs = false;  // Linux 只有 Generic 扫描
+      (void)volumeRoot;
+#endif
       if (ntfs) {
+#ifdef _WIN32
         setEngine("NTFS/MFT");
         try {
           b = isElevated() ? scanNtfsMft(path, cancel, prog) : runElevatedMftScan(path, cancel, prog);
@@ -275,6 +304,7 @@ struct AppServer::Impl {
           setEngine("Generic");
           b = scanGeneric(path, cancel, prog);
         }
+#endif
       } else {
         setEngine("Generic");
         b = scanGeneric(path, cancel, prog);
@@ -313,11 +343,14 @@ struct AppServer::Impl {
       w.beginObj().kv("message", e.what()).kv("cancelled", cancel.load()).endObj();
       publish("scan-error", w.out);
     }
+#ifdef _WIN32
     CoUninitialize();
+#endif
   }
 
   bool startScan(const std::string& pathUtf8, std::string& err) {
     std::wstring p = toWide(pathUtf8);
+#ifdef _WIN32
     for (auto& c : p)
       if (c == L'/') c = L'\\';
     while (!p.empty() && p.back() == L' ') p.pop_back();
@@ -328,6 +361,15 @@ struct AppServer::Impl {
     if (a == INVALID_FILE_ATTRIBUTES || !(a & FILE_ATTRIBUTE_DIRECTORY)) { err = "目录不存在或无法访问"; return false; }
     bool volumeRoot = p.size() == 3 && p[1] == L':' && p[2] == L'\\';
     if (volumeRoot) p[0] = static_cast<wchar_t>(towupper(p[0]));
+#else
+    while (!p.empty() && p.back() == L' ') p.pop_back();
+    while (p.size() > 1 && p.back() == L'/') p.pop_back();
+    if (p.empty()) { err = "路径为空"; return false; }
+    if (p[0] != L'/') { err = "请输入绝对路径（以 / 开头）"; return false; }
+    struct stat st;
+    if (stat(toUtf8(p).c_str(), &st) != 0 || !S_ISDIR(st.st_mode)) { err = "目录不存在或无法访问"; return false; }
+    bool volumeRoot = false;
+#endif
 
     bool expected = false;
     if (!scanning.compare_exchange_strong(expected, true)) { err = "正在扫描"; return false; }

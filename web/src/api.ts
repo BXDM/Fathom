@@ -25,6 +25,7 @@ export interface ScanResult {
 export interface Summary {
   version: string;
   elevated: boolean;
+  platform?: "windows" | "linux";
   state: "idle" | "scanning" | "done" | "error" | "cancelled";
   target: string;
   engine: string;
@@ -150,7 +151,8 @@ async function call<T>(method: "GET" | "POST" | "PUT", path: string, params?: Re
   const q = new URLSearchParams();
   if (params) for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== "") q.set(k, String(v));
   const qs = q.toString();
-  const res = await fetch(`/api/${path}${qs ? "?" + qs : ""}`, {
+  // 相对地址：Fathom 可能挂在反向代理的子路径下（例如 MKit 的 /fathom/）
+  const res = await fetch(`api/${path}${qs ? "?" + qs : ""}`, {
     method,
     headers: { "X-Fathom-Token": token, ...(body ? { "Content-Type": "application/json" } : {}) },
     signal,
@@ -185,6 +187,6 @@ export const api = {
     call<{ alloc: number; files: number; dirs: number; ms: number }>("POST", "rules/preview", undefined, undefined, JSON.stringify(r)),
   reveal: (id: number) => call<{ ok: boolean }>("POST", "reveal", { id }),
   exportUrl: (root: number, kind: "files" | "dirs") =>
-    `/api/export.csv?${new URLSearchParams({ root: String(root), kind, t: token })}`,
-  eventsUrl: () => `/api/events?${new URLSearchParams({ t: token })}`,
+    `api/export.csv?${new URLSearchParams({ root: String(root), kind, t: token })}`,
+  eventsUrl: () => `api/events?${new URLSearchParams({ t: token })}`,
 };

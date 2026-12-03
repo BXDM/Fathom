@@ -4,7 +4,7 @@ import react from "@vitejs/plugin-react";
 // 开发：Fathom.exe --port 7878 --token dev --no-browser 作为后端
 export default defineConfig({
   plugins: [react()],
-  base: "/",
+  base: "./",  // 相对路径：既能在根路径运行，也能挂在反向代理的子路径下
   build: {
     outDir: "dist",
     assetsDir: "assets",

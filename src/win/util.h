@@ -2,6 +2,7 @@
 #include <windows.h>
 
 #include <cstdint>
+#include <cstdio>
 #include <string>
 #include <string_view>
 
@@ -35,6 +36,17 @@ inline std::wstring toWide(std::string_view s) {
 
 inline int64_t ftToInt(FILETIME f) {
   return static_cast<int64_t>((static_cast<uint64_t>(f.dwHighDateTime) << 32) | f.dwLowDateTime);
+}
+
+}  // namespace ds
+
+namespace ds {
+
+inline FILE* openFile(const std::wstring& path, const char* mode) {
+  return _wfopen(path.c_str(), toWide(mode).c_str());
+}
+inline bool replaceFile(const std::wstring& from, const std::wstring& to) {
+  return MoveFileExW(from.c_str(), to.c_str(), MOVEFILE_REPLACE_EXISTING);
 }
 
 }  // namespace ds

@@ -33,7 +33,7 @@ void writeCsv(const Tree& t, uint32_t root, bool dirsOnly, Sink&& sink) {
     if (v != root) {
       while (st.size() > 1 && st.back().node != t.parent(v)) st.pop_back();
       path.resize(st.back().len);
-      if (!path.empty() && path.back() != '\\') path += '\\';
+      if (!path.empty() && path.back() != kSep) path += kSep;
       path.append(t.name(v));
       if (t.isDir(v)) st.push_back({v, path.size()});
     }

@@ -1,5 +1,7 @@
 #include "classify.h"
 
+#include "path.h"
+
 #include <array>
 #include <chrono>
 #include <unordered_map>
@@ -35,10 +37,10 @@ using Seg = std::vector<std::string>;
 std::vector<Seg> compilePrefix(std::string_view pattern) {
   std::string p = lower(pattern);
   for (auto& c : p)
-    if (c == '/') c = '\\';
+    if (c == '/' || c == '\\') c = kSep;  // 两种分隔符都接受
   if (p.size() >= 2 && p[1] == ':') p.erase(0, 2);  // 去掉盘符
   std::vector<Seg> segs;
-  for (auto& s : split(p, '\\')) {
+  for (auto& s : split(p, kSep)) {
     if (s == "%user%" || s == "*") segs.push_back({});
     else segs.push_back(split(s, '|'));
   }
@@ -120,20 +122,22 @@ std::vector<Rule> builtinRules() {
   static const B kB[] = {
       {"dev-node", "Node.js 依赖", RuleKind::DirName, "node_modules|bower_components|.pnpm-store", CatDevDeps},
       {"dev-py", "Python 环境与依赖", RuleKind::DirName, ".venv|venv|site-packages|.tox|.conda", CatDevDeps},
-      {"dev-pkg", "包管理器缓存", RuleKind::PathPrefix, "Users\\%USER%\\.m2|.gradle|.nuget|.cargo|go|.rustup|.npm|.yarn|scoop", CatDevDeps},
       {"dev-vcpkg", "第三方依赖目录", RuleKind::DirName, "vcpkg_installed|third_party|vendor|Pods", CatDevDeps},
       {"build-out", "构建输出", RuleKind::DirName, "build|dist|target|obj|out|cmake-build-debug|cmake-build-release|.next|.nuxt", CatBuild},
       {"build-cache", "编译缓存", RuleKind::DirName, "__pycache__|.pytest_cache|.mypy_cache|.parcel-cache|.turbo|.ccache", CatBuild},
       {"build-obj", "编译中间文件", RuleKind::Ext, "obj|o|pdb|ilk|pch|ipch|tlog|lastbuildstate|idb", CatBuild},
-      {"cache-temp", "临时目录", RuleKind::PathPrefix, "Users\\%USER%\\AppData\\Local\\Temp", CatCache},
-      {"cache-wtemp", "系统临时目录", RuleKind::PathPrefix, "Windows\\Temp", CatCache},
       {"cache-app", "应用缓存", RuleKind::DirName, "Cache|Caches|Code Cache|GPUCache|ShaderCache|DawnCache|GrShaderCache|CacheStorage|INetCache|D3DSCache|.cache", CatCache},
       {"cache-ext", "临时文件", RuleKind::Ext, "tmp|temp|dmp|mdmp|etl|crdownload|part", CatCache},
       {"cache-glob", "Office 临时文件", RuleKind::NameGlob, "~$*", CatCache},
       {"ai-ext", "模型权重", RuleKind::Ext, "safetensors|gguf|ggml|ckpt|onnx|pt|pth|bin.index|h5|tflite|mlmodel|engine", CatAI},
+      {"vdisk-ext", "虚拟磁盘与镜像", RuleKind::Ext, "vhd|vhdx|vmdk|vdi|qcow2|iso|img|wim|esd|avhdx", CatVDisk},
+      {"other-git", "版本库数据", RuleKind::DirName, ".git|.svn|.hg", CatOther},
+#ifdef _WIN32
+      {"dev-pkg", "包管理器缓存", RuleKind::PathPrefix, "Users\\%USER%\\.m2|.gradle|.nuget|.cargo|go|.rustup|.npm|.yarn|scoop", CatDevDeps},
+      {"cache-temp", "临时目录", RuleKind::PathPrefix, "Users\\%USER%\\AppData\\Local\\Temp", CatCache},
+      {"cache-wtemp", "系统临时目录", RuleKind::PathPrefix, "Windows\\Temp", CatCache},
       {"ai-hf", "Hugging Face 缓存", RuleKind::PathPrefix, "Users\\%USER%\\.cache\\huggingface|torch|lm-studio", CatAI},
       {"ai-ollama", "Ollama 模型", RuleKind::PathPrefix, "Users\\%USER%\\.ollama", CatAI},
-      {"vdisk-ext", "虚拟磁盘与镜像", RuleKind::Ext, "vhd|vhdx|vmdk|vdi|qcow2|iso|img|wim|esd|avhdx", CatVDisk},
       {"vdisk-wsl", "WSL / Docker 数据", RuleKind::DirName, "wsl|docker-desktop|docker-desktop-data|Virtual Machines|Hyper-V", CatVDisk},
       {"personal-dirs", "个人文件夹", RuleKind::PathPrefix, "Users\\%USER%\\Documents|Pictures|Videos|Music|Desktop|Downloads|OneDrive|Saved Games", CatPersonal},
       {"apps-pf", "程序目录", RuleKind::PathPrefix, "Program Files|Program Files (x86)", CatApps},
@@ -144,7 +148,22 @@ std::vector<Rule> builtinRules() {
       {"sys-files", "系统文件", RuleKind::NameGlob, "pagefile.sys|hiberfil.sys|swapfile.sys|$mft|$mftmirr|$logfile|$volume|$attrdef|$bitmap|$boot|$badclus|$secure|$upcase", CatSystem},
       {"sys-svi", "系统还原与卷信息", RuleKind::PathPrefix, "System Volume Information|$Extend|Recovery|$WinREAgent|$Windows.~BT|$Windows.~WS", CatSystem},
       {"other-recycle", "回收站", RuleKind::PathPrefix, "$Recycle.Bin", CatOther},
-      {"other-git", "版本库数据", RuleKind::DirName, ".git|.svn|.hg", CatOther},
+#else
+      {"dev-pkg", "包管理器缓存", RuleKind::PathPrefix, "home/%USER%/.m2|.gradle|.cargo|go|.rustup|.npm|.yarn|.pnpm-store|.nvm|.pyenv|.conda|miniconda3|anaconda3", CatDevDeps},
+      {"cache-temp", "临时目录", RuleKind::PathPrefix, "tmp", CatCache},
+      {"cache-var", "系统缓存与临时目录", RuleKind::PathPrefix, "var/cache|tmp", CatCache},
+      {"ai-hf", "模型缓存", RuleKind::PathPrefix, "home/%USER%/.cache/huggingface|torch|lm-studio|modelscope", CatAI},
+      {"ai-ollama", "Ollama 模型", RuleKind::PathPrefix, "home/%USER%/.ollama", CatAI},
+      {"vdisk-docker", "Docker / 虚拟机数据", RuleKind::PathPrefix, "var/lib/docker|containerd|libvirt", CatVDisk},
+      {"personal-dirs", "个人文件夹", RuleKind::PathPrefix, "home/%USER%/Documents|Pictures|Videos|Music|Desktop|Downloads|文档|图片|视频|音乐|桌面|下载", CatPersonal},
+      {"apps-opt", "程序目录", RuleKind::PathPrefix, "opt|snap", CatApps},
+      {"apps-user", "用户安装的程序", RuleKind::PathPrefix, "home/%USER%/.local/opt|bin", CatApps},
+      {"apps-usrlocal", "本地安装的程序", RuleKind::PathPrefix, "usr/local", CatApps},
+      {"sys-usr", "系统目录", RuleKind::PathPrefix, "usr|boot|etc|lib|lib32|lib64|libx32|bin|sbin|lost+found", CatSystem},
+      {"sys-var", "系统数据与日志", RuleKind::PathPrefix, "var/lib|log", CatSystem},
+      {"sys-files", "交换文件", RuleKind::NameGlob, "swapfile|swap.img", CatSystem},
+      {"other-trash", "回收站", RuleKind::PathPrefix, "home/%USER%/.local/share/Trash", CatOther},
+#endif
   };
   std::vector<Rule> out;
   for (auto& b : kB) {
@@ -194,7 +213,7 @@ Classification classify(const Tree& t, std::vector<Rule> rules) {
   {
     std::string rp = lower(t.rootPath());
     if (rp.size() >= 2 && rp[1] == ':') rp.erase(0, 2);
-    rootSegs = split(rp, '\\');
+    rootSegs = split(rp, kSep);
   }
   std::vector<std::string_view> segs(rootSegs.begin(), rootSegs.end());
 

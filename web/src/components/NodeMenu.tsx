@@ -3,6 +3,7 @@ import { Dropdown, type MenuProps } from "antd";
 import { createContext, useCallback, useContext, useState, type ReactNode } from "react";
 import { api } from "../api";
 import { copyPath, exportCsv, reveal, selectNode, setTreemapRoot } from "../state/actions";
+import { useStore } from "../state/store";
 
 export interface MenuTarget {
   id: number;
@@ -16,6 +17,7 @@ export const useNodeMenu = () => useContext(Ctx);
 
 export function NodeMenuProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<{ x: number; y: number; t: MenuTarget } | null>(null);
+  const canReveal = useStore((s) => s.summary?.platform !== "linux");
   const open = useCallback<Open>((e, t) => {
     e.preventDefault();
     setState({ x: e.clientX, y: e.clientY, t });
@@ -23,7 +25,7 @@ export function NodeMenuProvider({ children }: { children: ReactNode }) {
 
   const items: MenuProps["items"] = state
     ? [
-        { key: "reveal", label: "在资源管理器中显示" },
+        ...(canReveal ? [{ key: "reveal", label: "在资源管理器中显示" }] : []),
         { key: "copy", label: "复制完整路径" },
         { type: "divider" },
         ...(state.t.dir

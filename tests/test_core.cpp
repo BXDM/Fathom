@@ -14,6 +14,23 @@
 
 using namespace ds;
 
+// 测试数据按 Windows 写；Linux 上卷根是 "/"、分隔符是 "/"，Windows 专属目录换成对应的 Linux 目录
+#ifdef _WIN32
+#define ROOT "C:\\"
+#define S "\\"
+#define USERS "Users"
+#define SYSDIR "Windows"
+#define SYSSUB "System32"
+#define SWAPFILE "pagefile.sys"
+#else
+#define ROOT "/"
+#define S "/"
+#define USERS "home"
+#define SYSDIR "usr"
+#define SYSSUB "lib"
+#define SWAPFILE "swapfile"
+#endif
+
 static int g_fail = 0, g_pass = 0;
 #define CHECK(c)                                                         \
   do {                                                                   \
@@ -201,12 +218,12 @@ static void testRecord() {
 
 static ScanBatch sampleBatch() {
   ScanBatch b;
-  b.rootPath = "C:\\";
+  b.rootPath = ROOT;
   b.engine = "test";
   auto add = [&](uint32_t parent, const char* name, uint8_t fl, uint64_t size, uint64_t alloc) {
     return b.add(parent, name, std::strlen(name), fl, 0, size, alloc, 132000000000000000LL);
   };
-  b.root = add(0, "C:\\", kDir, 0, 0);                 // 0
+  b.root = add(0, ROOT, kDir, 0, 0);                    // 0
   uint32_t users = add(0, "Users", kDir, 0, 4096);     // 1
   uint32_t win = add(0, "Windows", kDir, 0, 0);        // 2
   add(users, "a.MP4", 0, 1000, 4096);                  // 3
@@ -255,8 +272,8 @@ static void testTree() {
   CHECK(hasMp4);
   // 排序索引
   CHECK(t.filesByAlloc().front() == 6 || t.filesByAlloc().front() == 8);
-  CHECK(t.fullPath(6) == "C:\\Windows\\System32\\big.dll");
-  CHECK(t.fullPath(0) == "C:\\");
+  CHECK(t.fullPath(6) == ROOT "Windows" S "System32" S "big.dll");
+  CHECK(t.fullPath(0) == ROOT);
 }
 
 static void testQuery() {
@@ -288,17 +305,21 @@ static void testQuery() {
   j = jsonTreemap(t, nullptr, 0, 3, 0);
   CHECK(j.find("其他") != std::string::npos || j.find("\"more\":true") != std::string::npos);
   j = jsonPath(t, 6);
+#ifdef _WIN32
   CHECK(j.find("\"path\":\"C:\\\\Windows\\\\System32\\\\big.dll\"") != std::string::npos);
+#else
+  CHECK(j.find("\"path\":\"/Windows/System32/big.dll\"") != std::string::npos);
+#endif
   j = jsonChildren(t, nullptr, 1, 0, 10);
   CHECK(j.find("\"total\":3") != std::string::npos);
 
   std::string csv;
   writeCsv(t, 2, false, [&](const std::string& s) { csv += s; return true; });
-  CHECK(csv.find("C:\\Windows\\System32\\big.dll,dll,900000,901120,") != std::string::npos);
+  CHECK(csv.find(ROOT "Windows" S "System32" S "big.dll,dll,900000,901120,") != std::string::npos);
   CHECK(csv.find("a.MP4") == std::string::npos);
   csv.clear();
   writeCsv(t, 0, true, [&](const std::string& s) { csv += s; return true; });
-  CHECK(csv.find("C:\\Windows\\System32,") != std::string::npos);
+  CHECK(csv.find(ROOT "Windows" S "System32,") != std::string::npos);
 }
 
 static void testJson() {
@@ -310,15 +331,15 @@ static void testJson() {
 // ---------- 用途分类 ----------
 static ScanBatch classifyBatch() {
   ScanBatch b;
-  b.rootPath = "C:\\";
+  b.rootPath = ROOT;
   b.engine = "test";
   int64_t now = nowFiletime();
   int64_t day = 864000000000LL;
   auto add = [&](uint32_t parent, const char* name, uint8_t fl, uint64_t size, int64_t ageDays = 10) {
     return b.add(parent, name, std::strlen(name), fl, 0, size, size, now - ageDays * day);
   };
-  b.root = add(0, "C:\\", kDir, 0);                                         // 0
-  uint32_t users = add(0, "Users", kDir, 0);                                // 1
+  b.root = add(0, ROOT, kDir, 0);                                            // 0
+  uint32_t users = add(0, USERS, kDir, 0);                                  // 1
   uint32_t jason = add(users, "alex", kDir, 0);                            // 2
   uint32_t proj = add(jason, "Projects", kDir, 0);                          // 3
   uint32_t app = add(proj, "app", kDir, 0);                                 // 4
@@ -332,13 +353,13 @@ static ScanBatch classifyBatch() {
   add(hf, "blob.bin", 0, 7000);                                             // 12 ai（更深的前缀覆盖祖先目录名）
   uint32_t oc = add(cache, "other", kDir, 0);                               // 13
   add(oc, "c.dat", 0, 40);                                                  // 14 cache
-  uint32_t win = add(0, "Windows", kDir, 0);                                // 15
-  uint32_t s32 = add(win, "System32", kDir, 0);                             // 16
+  uint32_t win = add(0, SYSDIR, kDir, 0);                                   // 15
+  uint32_t s32 = add(win, SYSSUB, kDir, 0);                                 // 16
   add(s32, "k.dll", 0, 900);                                                // 17 system / 自定义 ext 后 apps
   uint32_t misc = add(0, "misc", kDir, 0);                                  // 18
   add(misc, "unknown.xyz", 0, 70, 3000);                                    // 19 none
   add(nm, "x-link.js", kLinkDup, 1000);                                     // 20 硬链接：不计入命中统计
-  add(0, "pagefile.sys", 0, 2000);                                          // 21 system（文件名通配）
+  add(0, SWAPFILE, 0, 2000);                                                // 21 system（文件名通配）
   return b;
 }
 
@@ -375,7 +396,7 @@ static void testClassify() {
 
   // 扫描根位于规则路径之下：根直接继承
   ScanBatch sb;
-  sb.rootPath = "C:\\Users\\alex\\Documents\\Work";
+  sb.rootPath = ROOT USERS S "alex" S "Documents" S "Work";
   sb.root = sb.add(0, "x", 1, kDir, 0, 0, 0, 0);
   sb.add(0, "r.docx", 6, 0, 0, 10, 10, 0);
   Tree t3 = Tree::build(std::move(sb));
@@ -390,7 +411,7 @@ static void testClassify() {
   CHECK(an.find("\"cat\":\"ai\",\"alloc\":12000") != std::string::npos);
   CHECK(an.find("\"topDirs\"") != std::string::npos);
   // 单链目录（.cache → huggingface 不是 95%，Users → alex 是）
-  CHECK(an.find("\"name\":\"Users\"") == std::string::npos);
+  CHECK(an.find("\"name\":\"" USERS "\"") == std::string::npos);
   // 筛选：用途 / 年龄 / 大小
   FileQuery q;
   q.cat = CatAI;

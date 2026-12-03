@@ -47,6 +47,17 @@
 
 命令行：`Fathom.exe [--port N] [--token T] [--no-browser] [--idle-exit 秒]`。
 
+## Linux 版（`./build.sh linux`）
+
+同一套核心与前端，在 Linux 上用系统 g++ 原生编译成单文件 `build/linux-release/fathom`（约 3 MB，前端用 `.incbin` 嵌入）。
+
+- 只有 Generic 扫描：`openat` + `fstatat` 多线程遍历，实际占用取 `st_blocks × 512`；不跟随符号链接，**不跨文件系统**（同 `du -x`，其他挂载点显示但不进入）；多链接文件按 (dev, inode) 只计一次。
+- 卷列表来自 `/proc/self/mountinfo`（只列真实文件系统），容量用 `statvfs`。
+- 内置规则另有一套 Linux 路径（`/usr`、`/var/cache`、`~/.cache/huggingface`、`~/.local/share/Trash`、中文家目录名等），文件级规则两边共用。
+- 没有资源管理器：界面根据 `/api/summary` 的 `platform` 隐藏“在资源管理器中显示”。
+- 命令行：`fathom [--port N] [--token T] [--idle-exit 秒]`，令牌也可用环境变量 `FATHOM_TOKEN`；默认不自动退出、不开浏览器。数据目录 `$FATHOM_DATA`，默认 `~/.local/share/Fathom`。
+- 前端全部用相对路径（Vite `base: "./"`），可以挂在反向代理的子路径下；代理需把 `Host` 改成 `127.0.0.1:端口`、去掉 `Origin`，并补上 `X-Fathom-Token`。MKit 的 `/fathom/` 就是这样接的。
+
 ## 架构
 
 | 位置 | 职责 |

@@ -13,6 +13,7 @@ export function Inspector() {
   const selected = useStore((s) => s.selected);
   const treemapRoot = useStore((s) => s.treemapRoot);
   const result = useStore((s) => s.summary?.result);
+  const canReveal = useStore((s) => s.summary?.platform !== "linux");
   const scanGen = useStore((s) => s.scanGen);
   const clsGen = useStore((s) => s.clsGen);
   const mode = useStore((s) => s.mode);
@@ -97,7 +98,7 @@ export function Inspector() {
           </div>
         </div>
         <div className="actions">
-          <button className="action" onClick={() => reveal(n.id)}><FolderOpenOutlined />在资源管理器中显示</button>
+          {canReveal && <button className="action" onClick={() => reveal(n.id)}><FolderOpenOutlined />在资源管理器中显示</button>}
           <button className="action" onClick={() => copyPath(n.id)}><CopyOutlined />复制完整路径</button>
           {n.dir ? (
             <>

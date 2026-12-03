@@ -16,8 +16,8 @@ export function initSci() {
   if (configured) return;
   configured = true;
   SciChartSurface.configure({
-    wasmUrl: "/scichart/scichart.wasm",
-    wasmNoSimdUrl: "/scichart/scichart-nosimd.wasm",
+    wasmUrl: "scichart/scichart.wasm",
+    wasmNoSimdUrl: "scichart/scichart-nosimd.wasm",
   });
   // 个人非商业使用 Community 版：显式声明，跳过对本机 Licensing Wizard（localhost:24278）的探测
   SciChartSurface.UseCommunityLicense();

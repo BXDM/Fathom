@@ -1,5 +1,7 @@
 #include "tree.h"
 
+#include "path.h"
+
 #include <algorithm>
 #include <unordered_map>
 
@@ -252,7 +254,7 @@ std::string Tree::fullPath(uint32_t i) const {
   for (uint32_t v = i; v != root_; v = parent_[v]) chain.push_back(v);
   std::string s = rootPath_;
   for (auto it = chain.rbegin(); it != chain.rend(); ++it) {
-    if (!s.empty() && s.back() != '\\') s += '\\';
+    if (!s.empty() && s.back() != kSep) s += kSep;
     s.append(name(*it));
   }
   return s;

@@ -7,6 +7,7 @@
 
 #include "classify.h"
 #include "tree.h"
+#include "path.h"
 
 namespace ds {
 

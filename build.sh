@@ -5,10 +5,12 @@
 # ./build.sh debug      前端 + Debug（带符号）
 # ./build.sh test       编译并运行核心逻辑单测
 # ./build.sh dev        启动 Fathom.exe（固定端口 7878、令牌 dev）+ Vite 开发服务器
+# ./build.sh linux      前端 + Linux 原生 Release → build/linux-release/fathom
+# ./build.sh linux-test Linux 原生编译并运行核心单测
 set -euo pipefail
 cd "$(dirname "$0")"
 export PATH="$HOME/.local/opt/node:$HOME/.local/bin:$PATH"
-LLVM_MINGW="${LLVM_MINGW:-$(ls -d "$HOME"/.local/opt/llvm-mingw* | head -1)}"
+LLVM_MINGW="${LLVM_MINGW:-$(ls -d "$HOME"/.local/opt/llvm-mingw* 2>/dev/null | head -1)}"
 
 configure() {  # $1 = release|debug
   local type=$([ "$1" = debug ] && echo Debug || echo Release)
@@ -30,6 +32,11 @@ exe() {  # $1 = release|debug
   "$LLVM_MINGW/bin/llvm-readobj" --coff-imports "build/win-$1/Fathom.exe" | awk '/Name: .*\.dll/{print "  " $2}' | sort -u
 }
 
+linux() {
+  [ -f build/linux-release/CMakeCache.txt ] || cmake -S . -B build/linux-release -G Ninja -DCMAKE_BUILD_TYPE=Release >/dev/null
+  cmake --build build/linux-release --target "$1"
+}
+
 mode="${1:-release}"
 case "$mode" in
   web) web ;;
@@ -45,5 +52,7 @@ case "$mode" in
     build/win-debug/Fathom.exe --port 7878 --token dev --no-browser --idle-exit 0 &
     (cd web && npm run dev)
     ;;
-  *) echo "usage: $0 [release|web|exe|debug|test|dev]"; exit 2 ;;
+  linux) web; linux fathom; ls -l build/linux-release/fathom ;;
+  linux-test) linux test_core; build/linux-release/test_core ;;
+  *) echo "usage: $0 [release|web|exe|debug|test|dev|linux|linux-test]"; exit 2 ;;
 esac
