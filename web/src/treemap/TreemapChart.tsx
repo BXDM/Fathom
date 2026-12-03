@@ -8,12 +8,13 @@ import { useNodeMenu } from "../components/NodeMenu";
 import { selectNode, setTreemapRoot } from "../state/actions";
 import { useStore, type ColorMode } from "../state/store";
 import {
-  ageColor, AGES, catColor, catDef, extColor, extLabel, FONT_UI, formatBytes, formatCount, formatPercent, luminance, PALETTES, shade,
+  ageColor, AGES, catColor, catDef, extLabel, FONT_UI, formatBytes, formatCount, formatPercent, luminance, PALETTES, shade,
   type Palette,
 } from "../theme/tokens";
 import { DEBUG_NO_TREEMAP } from "../debugFlags";
 import { HEADER, hitTest, layoutTreemap, type LRect } from "./squarify";
-import { iconImage, nodeIconUrl } from "../icons/fileIcons";
+import { folderGlyphPath, glyphPath, kindOf, tagOf } from "../icons/fileTypes";
+import { dirHue, mute } from "./colors";
 
 const ellipsis = new Map<string, string>();
 function fit(ctx: CanvasRenderingContext2D, text: string, maxW: number): string {
@@ -36,34 +37,80 @@ function fit(ctx: CanvasRenderingContext2D, text: string, maxW: number): string 
   return out;
 }
 
-export function fillOf(n: TreemapNode, kind: LRect["kind"], cm: ColorMode, p: Palette): string {
-  if (kind === "other") return p.other;
-  if (cm === "category") return catColor(n.cat, p.mode);
-  if (cm === "age") return ageColor(n.age, p.mode);
-  return kind === "leaf" ? extColor(n.ext || "", p.mode) : p.dirLeaf;
+// ---------- 颜色 ----------
+
+function computeFills(rects: LRect[], cm: ColorMode, p: Palette): string[] {
+  const out: string[] = new Array(rects.length);
+  const top = new Int32Array(rects.length);
+  const topOrder = new Map<number, number>();
+  for (let i = 0; i < rects.length; i++) {
+    const r = rects[i];
+    if (r.parent < 0) {
+      top[i] = i;
+      if (r.kind !== "other") topOrder.set(i, topOrder.size);
+    } else top[i] = top[r.parent];
+    let c: string;
+    if (r.kind === "other") c = p.other;
+    else if (cm === "dir") {
+      const t = topOrder.get(top[i]);
+      c = t === undefined ? p.other : shade(dirHue(t), (r.depth - 1) * (p.mode === "dark" ? -0.1 : 0.12));
+    } else if (cm === "category") c = catColor(r.node.cat, p.mode);
+    else if (cm === "age") c = ageColor(r.node.age, p.mode);
+    else c = r.kind === "leaf" ? kindOf(r.node.ext)[p.mode] : p.dirLeaf;
+    out[i] = mute(c, p.mode);
+  }
+  return out;
 }
 
-function rr(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
-  ctx.beginPath();
-  if (r <= 0 || w < 2 * r + 1 || h < 2 * r + 1) ctx.rect(x, y, w, h);
-  else ctx.roundRect(x, y, w, h, r);
+// ---------- 绘制 ----------
+
+// 按面积分级：大块 = 图形 + 名称 + 容量；中块 = 名称 + 容量；小块 = 名称或后缀；更小 = 纯色块
+const BIG = { w: 120, h: 100 }, MID = { w: 80, h: 50 }, SMALL = { w: 40, h: 20 };
+
+function label(ctx: CanvasRenderingContext2D, r: LRect, c: string) {
+  const { x, y, w, h } = r;
+  if (w < SMALL.w || h < SMALL.h) return;
+  const darkText = luminance(c) > 0.6;
+  const ink = darkText ? "rgba(17,20,28,.88)" : "rgba(255,255,255,.95)";
+  const sub = darkText ? "rgba(17,20,28,.58)" : "rgba(255,255,255,.72)";
+  const isFile = r.kind === "leaf";
+  if (w < MID.w || h < MID.h) {
+    ctx.font = `500 11px ${FONT_UI}`;
+    ctx.fillStyle = ink;
+    let t = fit(ctx, r.node.name, w - 10);
+    if (isFile && t.length < 6) t = fit(ctx, tagOf(r.node.ext), w - 10); // 名字放不下时显示后缀
+    if (t) ctx.fillText(t, x + 5, y + Math.min(h / 2, 12));
+    return;
+  }
+  ctx.font = `500 11px ${FONT_UI}`;
+  ctx.fillStyle = ink;
+  const t = fit(ctx, r.node.name, w - 12);
+  if (t) ctx.fillText(t, x + 6, y + 12);
+  ctx.font = `400 10.5px ${FONT_UI}`;
+  ctx.fillStyle = sub;
+  ctx.fillText(fit(ctx, formatBytes(r.node.alloc), w - 12), x + 6, y + 26);
+  if (w < BIG.w || h < BIG.h) return;
+  // 大块：类型图形直接融入色块（无底板），下面一行小字写后缀 / 文件数
+  const path = isFile ? glyphPath(kindOf(r.node.ext)) : folderGlyphPath();
+  if (!path) return;
+  const top = y + 36, bottom = y + h - 10;
+  const s = Math.max(24, Math.min(64, Math.min(w - 24, bottom - top - 18) * 0.5));
+  const cx = x + w / 2, cy = (top + bottom) / 2 - 7;
+  ctx.save();
+  ctx.translate(cx - s / 2, cy - s / 2);
+  ctx.scale(s / 24, s / 24);
+  ctx.fillStyle = darkText ? "rgba(17,20,28,.30)" : "rgba(255,255,255,.5)";
+  ctx.fill(path, "evenodd");
+  ctx.restore();
+  ctx.font = `600 10.5px ${FONT_UI}`;
+  ctx.fillStyle = sub;
+  ctx.textAlign = "center";
+  const cap = isFile ? tagOf(r.node.ext) : `${formatCount(r.node.files)} 个文件`;
+  ctx.fillText(fit(ctx, cap, w - 16), cx, cy + s / 2 + 11);
+  ctx.textAlign = "start";
 }
 
-// 大块文件 / 未展开目录：在名称下方居中画类型图标，一眼看出是视频、压缩包还是文件夹
-// 放不下居中图标的中等块：右下角画一个小图标
-const ICON_MIN = 22, ICON_MAX = 96, TEXT_H = 34, CORNER = 18;
-function drawIcon(ctx: CanvasRenderingContext2D, r: LRect, onLoad: () => void) {
-  const room = Math.min(r.w - 12, r.h - TEXT_H - 8);
-  const s = Math.min(ICON_MAX, Math.floor(room * 0.6));
-  const corner = s < ICON_MIN;
-  if (corner && (r.w < 34 || r.h < TEXT_H + CORNER + 4)) return;
-  const im = iconImage(nodeIconUrl(r.kind !== "leaf", r.node.ext, r.node.name), onLoad);
-  if (!im) return;
-  if (corner) ctx.drawImage(im, r.x + r.w - CORNER - 5, r.y + r.h - CORNER - 5, CORNER, CORNER);
-  else ctx.drawImage(im, r.x + (r.w - s) / 2, r.y + TEXT_H + (r.h - TEXT_H - s) / 2, s, s);
-}
-
-function draw(cv: HTMLCanvasElement, rects: LRect[], p: Palette, cm: ColorMode, W: number, H: number, onIcon: () => void) {
+function draw(cv: HTMLCanvasElement, rects: LRect[], fills: string[], p: Palette, W: number, H: number) {
   const dpr = devicePixelRatio || 1;
   cv.width = Math.round(W * dpr);
   cv.height = Math.round(H * dpr);
@@ -73,13 +120,14 @@ function draw(cv: HTMLCanvasElement, rects: LRect[], p: Palette, cm: ColorMode, 
   ctx.fillRect(0, 0, W, H);
   ctx.textBaseline = "middle";
   const dark = p.mode === "dark";
-  for (const r of rects) {
+  const dirLine = dark ? "rgba(255,255,255,.30)" : "rgba(16,20,30,.34)";
+  for (let i = 0; i < rects.length; i++) {
+    const r = rects[i], c = fills[i];
     const { x, y, w, h } = r;
     if (r.kind === "dir") {
-      const base = cm === "ext" ? p.dirLeaf : fillOf(r.node, "leaf", cm, p);
-      ctx.fillStyle = shade(base, dark ? -0.72 : 0.84);
-      rr(ctx, x + 0.5, y + 0.5, w - 1, h - 1, 2);
-      ctx.fill();
+      // 目录：极淡的底色 + 标题栏，边框在第二遍统一画
+      ctx.fillStyle = shade(c, dark ? -0.72 : 0.84);
+      ctx.fillRect(x, y, w, h);
       if (r.header) {
         ctx.font = `600 11px ${FONT_UI}`;
         ctx.fillStyle = p.tmDirText;
@@ -95,27 +143,30 @@ function draw(cv: HTMLCanvasElement, rects: LRect[], p: Palette, cm: ColorMode, 
       }
       continue;
     }
-    const c = fillOf(r.node, r.kind, cm, p);
+    // 文件：整块填色，块间用同色相的深一点细线分隔（不再是白色缝隙）
     ctx.fillStyle = c;
-    rr(ctx, x + 0.5, y + 0.5, Math.max(w - 1, 0.6), Math.max(h - 1, 0.6), w > 8 && h > 8 ? 2 : 0);
-    ctx.fill();
-    if (w > 44 && h > 20) {
-      const darkText = luminance(c) > 0.62;
-      ctx.fillStyle = darkText ? "rgba(17,20,28,.9)" : "rgba(255,255,255,.95)";
-      ctx.font = `500 11px ${FONT_UI}`;
-      const t = fit(ctx, r.node.name, w - 12);
-      if (t) {
-        const two = h > 36;
-        ctx.fillText(t, x + 6, y + (two ? 12 : h / 2));
-        if (two) {
-          ctx.font = `400 10.5px ${FONT_UI}`;
-          ctx.fillStyle = darkText ? "rgba(17,20,28,.6)" : "rgba(255,255,255,.74)";
-          ctx.fillText(fit(ctx, formatBytes(r.node.alloc), w - 12), x + 6, y + 26);
-        }
-      }
+    ctx.fillRect(x, y, w, h);
+    if (w > 2 && h > 2) {
+      ctx.lineWidth = 1;
+      ctx.strokeStyle = r.kind === "more" ? dirLine : shade(c, dark ? -0.45 : -0.16);
+      ctx.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
     }
-    if (r.kind === "leaf" || r.kind === "more") drawIcon(ctx, r, onIcon);
+    label(ctx, r, c);
   }
+  // 目录边界：第一层 2px，更深 1px，比文件间分隔线明显
+  ctx.strokeStyle = dirLine;
+  for (const r of rects) {
+    if (r.kind !== "dir") continue;
+    const lw = r.depth === 1 ? 2 : 1;
+    ctx.lineWidth = lw;
+    ctx.strokeRect(r.x + lw / 2, r.y + lw / 2, r.w - lw, r.h - lw);
+  }
+}
+
+function rr(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
+  ctx.beginPath();
+  if (r <= 0 || w < 2 * r + 1 || h < 2 * r + 1) ctx.rect(x, y, w, h);
+  else ctx.roundRect(x, y, w, h, r);
 }
 
 function drawOverlay(cv: HTMLCanvasElement, rects: LRect[], p: Palette, W: number, H: number, hover: number, sel: number) {
@@ -167,8 +218,6 @@ export default function TreemapChart({ root, touch, onPick }: { root: number; to
   const [loading, setLoading] = useState(false);
   const [hover, setHover] = useState(-1);
   const [tip, setTip] = useState<TooltipData | null>(null);
-  const [iconGen, setIconGen] = useState(0); // 图标图片加载完后重绘
-  const onIcon = useCallback(() => setIconGen((g) => g + 1), []);
 
   useEffect(() => {
     const el = boxRef.current!;
@@ -195,6 +244,7 @@ export default function TreemapChart({ root, touch, onPick }: { root: number; to
   }, [root, budget, scanGen, clsGen, hasSize]);
 
   const rects = useMemo(() => (data && hasSize ? layoutTreemap(data.tree, size.w, size.h) : []), [data, size, hasSize]);
+  const fills = useMemo(() => computeFills(rects, cm, pal), [rects, cm, pal]);
   const indexById = useMemo(() => {
     const m = new Map<number, number>();
     rects.forEach((r, i) => r.node.id >= 0 && m.set(r.node.id, i));
@@ -203,8 +253,8 @@ export default function TreemapChart({ root, touch, onPick }: { root: number; to
 
   useEffect(() => {
     if (DEBUG_NO_TREEMAP || !baseRef.current || !hasSize) return;
-    draw(baseRef.current, rects, pal, cm, size.w, size.h, onIcon);
-  }, [rects, pal, cm, size, hasSize, iconGen, onIcon]);
+    draw(baseRef.current, rects, fills, pal, size.w, size.h);
+  }, [rects, fills, pal, size, hasSize]);
 
   const selIdx = selected !== undefined ? indexById.get(selected) ?? -1 : -1;
   useEffect(() => {
@@ -255,7 +305,7 @@ export default function TreemapChart({ root, touch, onPick }: { root: number; to
     if (r.kind === "other") rows.push({ label: "项数", value: formatCount(n.other) });
     setTip({
       x: e.clientX, y: e.clientY, title: n.name, subtitle: pathOf(i) || undefined,
-      color: fillOf(n, r.kind === "dir" ? "leaf" : r.kind, cm, pal), rows,
+      color: fills[i], rows,
       hint: isDir ? "单击查看依据 · 双击进入 · 右键更多" : r.kind === "leaf" ? "单击在检查器中查看 · 右键更多" : undefined,
     });
   };

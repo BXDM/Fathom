@@ -136,7 +136,7 @@ button { font: inherit; color: inherit; }
 .caret:hover { background: var(--ds-hover); color: var(--ds-text); }
 .caret.open { transform: rotate(90deg); }
 .caret.none { visibility: hidden; }
-.ficon { width: 16px; height: 16px; flex: none; }
+.ficon { width: 15px; height: 19px; flex: none; }
 .tsize { text-align: right; font-size: var(--fs-sm); }
 .tshare { display: flex; justify-content: flex-end; }
 .mini { width: 30px; height: 4px; border-radius: 2px; background: var(--ds-surface3); overflow: hidden; }

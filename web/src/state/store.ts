@@ -5,7 +5,7 @@ import type { Mode } from "../theme/tokens";
 
 export type ThemePref = "system" | "light" | "dark";
 export type View = "browse" | "analysis" | "changes";
-export type ColorMode = "category" | "ext" | "age";
+export type ColorMode = "category" | "ext" | "dir" | "age";
 export type ListTab = "contents" | "largest" | "search";
 
 export interface Sample {

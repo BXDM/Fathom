@@ -12,9 +12,10 @@ import { Logo } from "../components/TopBar";
 import { cancelScan, copyPath, exportCsv, startScan } from "../state/actions";
 import { getState, setColorMode, setState, setThemePref, useStore, type AnalysisFilter, type ColorMode } from "../state/store";
 import {
-  AGES, catColor, catDef, EXT_GROUPS, extLabel, formatBytes, formatCompact, formatCount, formatDate, formatDuration, formatPercent,
+  AGES, catColor, catDef, extLabel, formatBytes, formatCompact, formatCount, formatDate, formatDuration, formatPercent,
   formatTime, KIND_LABEL, SIZE_LABELS,
 } from "../theme/tokens";
+import { useLegend } from "../treemap/legend";
 import "./mobile.css";
 
 const TreemapChart = lazy(() => import("../treemap/TreemapChart"));
@@ -28,7 +29,8 @@ const TABS: { key: Tab; label: string; icon: ReactNode }[] = [
 ];
 const COLOR_MODES: { key: ColorMode; label: string }[] = [
   { key: "category", label: "用途" },
-  { key: "ext", label: "扩展名" },
+  { key: "ext", label: "类型" },
+  { key: "dir", label: "目录" },
   { key: "age", label: "年龄" },
 ];
 
@@ -174,28 +176,11 @@ function Crumbs({ root }: { root: number }) {
 }
 
 function Legend({ root }: { root: number }) {
-  const cm = useStore((s) => s.colorMode);
-  const mode = useStore((s) => s.mode);
-  const scanGen = useStore((s) => s.scanGen);
-  const clsGen = useStore((s) => s.clsGen);
-  const [an, setAn] = useState<Analysis | null>(null);
-  useEffect(() => {
-    if (cm !== "category") return;
-    const ac = new AbortController();
-    api.analysis(root, ac.signal).then(setAn).catch(() => {});
-    return () => ac.abort();
-  }, [root, cm, scanGen, clsGen]);
-  const items =
-    cm === "category"
-      ? (an?.cats ?? []).filter((c) => c.alloc > 0).sort((a, b) => b.alloc - a.alloc)
-          .map((c) => ({ k: c.cat, color: catColor(c.cat, mode), label: catDef(c.cat).label, v: formatBytes(c.alloc) }))
-      : cm === "age"
-        ? AGES.map((a) => ({ k: a.label, color: a[mode], label: a.label, v: "" }))
-        : EXT_GROUPS.map((g) => ({ k: g.key, color: g[mode], label: g.label, v: "" }));
+  const items = useLegend(root);
   return (
     <div className="m-legend">
       {items.map((x) => (
-        <span key={x.k}><i style={{ background: x.color }} />{x.label}{x.v && <em>{x.v}</em>}</span>
+        <span key={x.key}><i style={{ background: x.color }} />{x.label}{x.value && <em>{x.value}</em>}</span>
       ))}
     </div>
   );

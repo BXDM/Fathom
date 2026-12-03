@@ -1,57 +1,31 @@
 // 空间浏览：目录树 | Treemap + 列表 | 检查器。1px 细线分隔，左栏宽度与列表高度可拖动。
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
-import { api, type Analysis } from "../api";
+import { api } from "../api";
 import { BottomList } from "../components/BottomList";
 import { Crumbs, useBackspaceUp } from "../components/Crumbs";
 import { DirTree } from "../components/DirTree";
 import { Inspector } from "../components/Inspector";
 import { setColorMode, useStore, type ColorMode } from "../state/store";
-import { AGES, catColor, CATS, EXT_GROUPS, formatBytes } from "../theme/tokens";
+import { useLegend } from "../treemap/legend";
 
 const TreemapChart = lazy(() => import("../treemap/TreemapChart"));
 
 const COLOR_MODES: { key: ColorMode; label: string }[] = [
   { key: "category", label: "用途" },
-  { key: "ext", label: "扩展名" },
+  { key: "ext", label: "类型" },
+  { key: "dir", label: "目录" },
   { key: "age", label: "年龄" },
 ];
 
 function Legend({ root }: { root: number }) {
-  const cm = useStore((s) => s.colorMode);
-  const mode = useStore((s) => s.mode);
-  const scanGen = useStore((s) => s.scanGen);
-  const clsGen = useStore((s) => s.clsGen);
-  const [an, setAn] = useState<Analysis | null>(null);
-  useEffect(() => {
-    if (cm !== "category") return;
-    const ac = new AbortController();
-    api.analysis(root, ac.signal).then(setAn).catch(() => {});
-    return () => ac.abort();
-  }, [root, cm, scanGen, clsGen]);
-  if (cm === "category")
-    return (
-      <div className="legend">
-        {(an?.cats ?? []).filter((c) => c.alloc > 0).sort((a, b) => b.alloc - a.alloc).map((c) => {
-          const def = CATS.find((x) => x.key === c.cat)!;
-          return (
-            <span key={c.cat} title={def.desc}>
-              <span className="dot" style={{ background: catColor(c.cat, mode) }} />{def.label}<span className="t3 num">{formatBytes(c.alloc)}</span>
-            </span>
-          );
-        })}
-      </div>
-    );
-  if (cm === "age")
-    return (
-      <div className="legend">
-        {AGES.map((a) => <span key={a.label}><span className="dot" style={{ background: a[mode] }} />{a.label}</span>)}
-        <span className="t3">按最后修改时间</span>
-      </div>
-    );
+  const items = useLegend(root);
   return (
     <div className="legend">
-      {EXT_GROUPS.map((g) => <span key={g.key}><span className="dot" style={{ background: g[mode] }} />{g.label}</span>)}
-      <span className="t3">同类扩展名明度微调区分</span>
+      {items.map((it) => (
+        <span key={it.key} title={it.title}>
+          <span className="dot" style={{ background: it.color }} />{it.label}{it.value && <span className="t3 num">{it.value}</span>}
+        </span>
+      ))}
     </div>
   );
 }
