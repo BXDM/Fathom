@@ -2,6 +2,7 @@
 #include <dirent.h>
 #include <fcntl.h>
 #include <sys/stat.h>
+#include <sys/vfs.h>
 #include <unistd.h>
 
 #include <algorithm>
@@ -23,6 +24,23 @@ namespace {
 
 // 与 Windows FILE_ATTRIBUTE_* 对齐，前端和查询沿用同一套含义
 constexpr uint32_t kAttrHidden = 0x2, kAttrDir = 0x10, kAttrReparse = 0x400;
+
+// exFAT / FAT / FUSE（ntfs-3g）/ ntfs3 的内核驱动读目录时持有整卷的锁：多线程只会空转烧 CPU，速度不变
+// （实测 PSSD：8 线程每个都 100% 内核态，吞吐和单线程一样）。这些文件系统只用 2 个线程。
+unsigned threadsFor(const std::string& root) {
+  unsigned n = std::clamp(std::thread::hardware_concurrency(), 2u, 8u);
+  struct statfs sf;
+  if (statfs(root.c_str(), &sf) != 0) return n;
+  switch (static_cast<unsigned long>(sf.f_type)) {
+    case 0x2011BAB0:  // exfat
+    case 0x4d44:      // vfat / msdos
+    case 0x65735546:  // fuse
+    case 0x7366746e:  // ntfs3
+      return 2;
+    default:
+      return n;
+  }
+}
 
 int64_t toFiletime(const timespec& t) {
   return static_cast<int64_t>(t.tv_sec) * 10000000 + t.tv_nsec / 100 + 116444736000000000LL;
@@ -139,7 +157,7 @@ ScanBatch scanGeneric(const std::wstring& rootIn, std::atomic<bool>& cancel, con
     }
   };
 
-  unsigned nt = std::clamp(std::thread::hardware_concurrency(), 2u, 8u);
+  unsigned nt = threadsFor(root);
   std::vector<std::thread> threads;
   for (unsigned k = 0; k < nt; k++) threads.emplace_back(worker);
   {
