@@ -59,6 +59,7 @@ add_executable(fathom
   src/posix/main.cpp
   ${DS_CORE}
   src/posix/generic.cpp
+  src/posix/exfat_native.cpp
   src/posix/elevate.cpp
   src/posix/log.cpp
   src/posix/shell.cpp
@@ -74,6 +75,11 @@ target_compile_options(fathom PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-Wall -Wextra -W
 find_package(Threads REQUIRED)
 target_link_libraries(fathom PRIVATE Threads::Threads)
 target_link_options(fathom PRIVATE $<$<CONFIG:Release>:-s>)
+
+# 原生 exFAT 扫描的对比 / 测速工具（实验）：tools/exfat_check.cpp + tools/exfat_compare.py
+add_executable(exfat_check tools/exfat_check.cpp src/posix/generic.cpp src/posix/exfat_native.cpp src/posix/log.cpp)
+target_compile_options(exfat_check PRIVATE -Wall -Wextra)
+target_link_libraries(exfat_check PRIVATE Threads::Threads)
 endif()
 
 # 核心逻辑单测（无 Windows API 依赖）
