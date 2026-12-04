@@ -23,7 +23,10 @@ struct ExfatStats {
 struct ExfatOptions {
   std::string device;       // 为空时按挂载表找 root 所在的块设备；也可直接给镜像文件
   std::string mountDir;     // device 非空时必须给出：该卷挂载在哪（用于计算 root 在卷内的路径）
-  unsigned threads = 8;
+  // 冷缓存下瓶颈是 U 盘 / 移动硬盘的 4 KB 随机读能力（PSSD 约 1.9 万次/秒）：
+  // 多数目录一页就装得下，先读 4 KB（读盘量 1.4 GB → 0.22 GB）；线程多一些让队列一直是满的（32 → 128：2.6 s → 2.1 s）
+  unsigned threads = 128;
+  uint32_t firstRead = 4 << 10;  // 每个目录第一次读多少字节（之后翻倍，最大 1 MB）
   bool checkRoot = true;    // 扫描后核对 root 一级目录与内核 readdir 是否一致
 };
 

@@ -88,9 +88,9 @@ bool clusterRuns(const Volume& v, uint32_t first, bool noFatChain, uint64_t data
 }
 
 // 读目录内容直到 0x00 结束项（规范：其后全部未使用）。块从 32 KB 起翻倍到 1 MB，小目录只读一小段。
-bool readDir(Volume& v, const std::vector<Run>& runs, std::vector<uint8_t>& buf, size_t& used) {
+bool readDir(Volume& v, const std::vector<Run>& runs, std::vector<uint8_t>& buf, size_t& used, size_t firstRead) {
   buf.clear();
-  size_t chunk = 32 << 10;
+  size_t chunk = firstRead;
   for (const Run& r : runs) {
     uint64_t off = v.offsetOf(r.first), left = static_cast<uint64_t>(r.count) * v.clusterSize;
     while (left) {
@@ -316,7 +316,7 @@ bool scanExfatNative(const std::string& rootIn, const ExfatOptions& opt, std::at
   uint64_t curLen = 0;
   for (auto& c : comps) {
     size_t used = 0;
-    if (!clusterRuns(v, cur, curNoFat, curLen, runs) || !readDir(v, runs, buf, used)) return why = "读取目录失败：" + c, false;
+    if (!clusterRuns(v, cur, curNoFat, curLen, runs) || !readDir(v, runs, buf, used, opt.firstRead)) return why = "读取目录失败：" + c, false;
     ents.clear();
     parseDir(buf.data(), used, ents, deleted, bad);
     const Ent* hit = nullptr;
@@ -373,7 +373,7 @@ bool scanExfatNative(const std::string& rootIn, const ExfatOptions& opt, std::at
         size_t used = 0;
         if (!clusterRuns(v, job.first, job.noFatChain, job.dataLen, wruns))
           err = "簇链无效：" + job.path;
-        else if (!readDir(v, wruns, wbuf, used))
+        else if (!readDir(v, wruns, wbuf, used, opt.firstRead))
           err = "读取目录失败：" + job.path;
         else
           parseDir(wbuf.data(), used, wents, del, bd);

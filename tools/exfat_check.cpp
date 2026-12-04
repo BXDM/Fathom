@@ -34,6 +34,7 @@ int main(int argc, char** argv) {
     else if (a == "--device" && i + 1 < argc) opt.device = argv[++i];
     else if (a == "--mount" && i + 1 < argc) opt.mountDir = argv[++i];
     else if (a == "--threads" && i + 1 < argc) opt.threads = static_cast<unsigned>(std::atoi(argv[++i]));
+    else if (a == "--first" && i + 1 < argc) opt.firstRead = static_cast<uint32_t>(std::atoi(argv[++i])) << 10;
     else if (a == "--cold") cold = true;
   }
   if (cold) {
