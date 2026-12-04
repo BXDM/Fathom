@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <condition_variable>
+#include <cstdlib>
 #include <cstring>
 #include <deque>
 #include <mutex>
@@ -15,7 +16,9 @@
 #include <utility>
 #include <vector>
 
+#include "../app/log.h"
 #include "../scan/scanner.h"
+#include "exfat_native.h"
 #include "util.h"
 
 namespace ds {
@@ -61,6 +64,25 @@ ScanBatch scanGeneric(const std::wstring& rootIn, std::atomic<bool>& cancel, con
   if (root.empty() || root[0] != '/' || stat(root.c_str(), &rst) != 0 || !S_ISDIR(rst.st_mode))
     throw ScanError("目录不存在或无法访问");
   const dev_t rootDev = rst.st_dev;
+
+  // exFAT：先试原生扫描（需要能只读打开块设备），任何原因不可用都回退到下面的 POSIX 遍历。
+  // 环境变量 FATHOM_EXFAT_NATIVE=0 可关闭（对比测试用）。
+  struct statfs sf;
+  const char* nativeEnv = std::getenv("FATHOM_EXFAT_NATIVE");
+  if (statfs(root.c_str(), &sf) == 0 && static_cast<unsigned long>(sf.f_type) == 0x2011BAB0 &&
+      !(nativeEnv && std::string(nativeEnv) == "0")) {
+    ScanBatch nb;
+    ExfatStats es;
+    std::string why;
+    if (scanExfatNative(root, ExfatOptions{}, cancel, progress, nb, es, why)) {
+      logLine("exFAT 原生扫描：" + es.device + "，" + std::to_string(es.dirs) + " 个目录，读取 " +
+              std::to_string(es.bytesRead >> 20) + " MB / " + std::to_string(es.reads) + " 次，跳过已删除项 " +
+              std::to_string(es.deleted) + "，损坏项 " + std::to_string(es.badSets));
+      return nb;
+    }
+    if (cancel) throw ScanError("扫描已取消");
+    logLine("exFAT 原生扫描未用（" + why + "），改用 POSIX 遍历");
+  }
 
   ScanBatch batch;
   batch.engine = "Generic";
