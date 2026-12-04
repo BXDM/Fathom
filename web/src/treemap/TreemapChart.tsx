@@ -106,6 +106,45 @@ function drawFolderIcon(ctx: CanvasRenderingContext2D, x: number, y: number, h: 
   ctx.restore();
 }
 
+// 按宽度折行：逐字累加（中文、无空格的长文件名也能断），优先在 . _ - 空格 @ 之后断开；超出行数时最后一行加省略号
+const BREAK = /[ ._\-@)\]】，、]/;
+function wrap(ctx: CanvasRenderingContext2D, text: string, maxW: number, maxLines: number): string[] {
+  if (maxLines <= 0 || maxW <= 8) return [];
+  if (ctx.measureText(text).width <= maxW) return [text];
+  const lines: string[] = [];
+  const chars = Array.from(text);
+  let start = 0;
+  while (start < chars.length && lines.length < maxLines) {
+    if (lines.length === maxLines - 1) {
+      lines.push(fit(ctx, chars.slice(start).join(""), maxW));
+      break;
+    }
+    let end = start + 1;
+    while (end < chars.length && ctx.measureText(chars.slice(start, end + 1).join("")).width <= maxW) end++;
+    if (end < chars.length) {
+      for (let k = end; k > start + (end - start) / 2; k--)
+        if (BREAK.test(chars[k - 1])) { end = k; break; }
+    }
+    lines.push(chars.slice(start, end).join(""));
+    start = end;
+  }
+  return lines;
+}
+
+// 居中排一组行：每行 [文字, 字体, 颜色, 行高]
+type Line = [string, string, string, number];
+function centered(ctx: CanvasRenderingContext2D, lines: Line[], cx: number, top: number) {
+  ctx.textAlign = "center";
+  let yy = top;
+  for (const [t, font, color, lh] of lines) {
+    ctx.font = font;
+    ctx.fillStyle = color;
+    ctx.fillText(t, cx, yy + lh / 2);
+    yy += lh;
+  }
+  ctx.textAlign = "start";
+}
+
 function label(ctx: CanvasRenderingContext2D, r: LRect, c: string) {
   const { x, y, w, h } = r;
   if (w < SMALL.w || h < SMALL.h) return;
@@ -113,55 +152,51 @@ function label(ctx: CanvasRenderingContext2D, r: LRect, c: string) {
   const ink = darkText ? "rgba(17,20,28,.88)" : "rgba(255,255,255,.96)";
   const sub = darkText ? "rgba(17,20,28,.58)" : "rgba(255,255,255,.74)";
   const isFile = r.kind === "leaf";
-  // 小块：一行名称，放不下时显示后缀
+  const cx = x + w / 2;
+  const size = formatBytes(r.node.alloc);
+  const fName = `500 12px ${FONT_UI}`, fSub = `400 11px ${FONT_UI}`;
+
+  // 小块：居中，高度够就折两行；名字实在放不下时显示后缀
   if (w < MID.w || h < MID.h) {
     ctx.font = `500 11px ${FONT_UI}`;
-    ctx.fillStyle = ink;
-    let t = fit(ctx, r.node.name, w - 10);
-    if (isFile && t.length < 6) t = fit(ctx, tagOf(r.node.ext), w - 10);
-    if (t) ctx.fillText(t, x + 6, y + Math.min(h / 2, 13));
+    let lines = wrap(ctx, r.node.name, w - 8, Math.max(1, Math.min(2, Math.floor((h - 4) / 14))));
+    if (isFile && lines.length === 1 && Array.from(lines[0]).length < 6) lines = [fit(ctx, tagOf(r.node.ext), w - 8)];
+    if (!lines.length || !lines[0]) return;
+    centered(ctx, lines.map((t): Line => [t, `500 11px ${FONT_UI}`, ink, 14]), cx, y + (h - lines.length * 14) / 2);
     return;
   }
-  const size = formatBytes(r.node.alloc);
-  // 大块文件：图标居中，名称与容量居中放在下面
+
+  // 大块文件：图标居中，名称（最多两行）与容量在下
   if (isFile && w >= BIG.w && h >= BIG.h) {
-    const ih = Math.round(Math.max(30, Math.min(72, (h - 52) * 0.55, (w - 24) * 0.75)));
-    const iw = (ih * 32) / 40;
-    const block = ih + 10 + 16 + 15;
-    const top = y + Math.max(8, (h - block) / 2);
-    const cx = x + w / 2;
-    drawFileIcon(ctx, cx - iw / 2, top, ih, c, r.node.ext);
-    ctx.textAlign = "center";
     ctx.font = `500 13px ${FONT_UI}`;
-    ctx.fillStyle = ink;
-    ctx.fillText(fit(ctx, r.node.name, w - 16), cx, top + ih + 18);
-    ctx.font = `400 12px ${FONT_UI}`;
-    ctx.fillStyle = sub;
-    ctx.fillText(fit(ctx, size, w - 16), cx, top + ih + 34);
-    ctx.textAlign = "start";
+    const name = wrap(ctx, r.node.name, w - 16, 2);
+    const textH = name.length * 17 + 16;
+    const ih = Math.round(Math.max(30, Math.min(72, (h - textH - 24) * 0.75, (w - 24) * 0.75)));
+    const top = y + Math.max(8, (h - ih - 8 - textH) / 2);
+    drawFileIcon(ctx, cx - (ih * 32) / 40 / 2, top, ih, c, r.node.ext);
+    centered(ctx, [...name.map((t): Line => [t, `500 13px ${FONT_UI}`, ink, 17]), [size, `400 12px ${FONT_UI}`, sub, 16]], cx, top + ih + 8);
     return;
   }
-  // 大块未展开目录：文件夹图标在左，名称、容量、文件数在右
+
+  // 大块未展开目录：文件夹图标在上，名称、容量 · 文件数居中在下
   if (!isFile && w >= BIG.w && h >= BIG.h) {
-    const ih = Math.round(Math.max(28, Math.min(48, h * 0.3, w * 0.25)));
-    drawFolderIcon(ctx, x + 10, y + 10, ih, c);
-    const tx = x + 16 + ih, tw = w - (tx - x) - 8;
     ctx.font = `500 13px ${FONT_UI}`;
-    ctx.fillStyle = ink;
-    ctx.fillText(fit(ctx, r.node.name, tw), tx, y + 10 + ih * 0.32);
+    const name = wrap(ctx, r.node.name, w - 16, 2);
+    const textH = name.length * 17 + 16;
+    const ih = Math.round(Math.max(28, Math.min(56, (h - textH - 24) * 0.6, w * 0.3)));
+    const top = y + Math.max(8, (h - ih - 8 - textH) / 2);
+    drawFolderIcon(ctx, cx - ih / 2, top, ih, c);
     ctx.font = `400 12px ${FONT_UI}`;
-    ctx.fillStyle = sub;
-    ctx.fillText(fit(ctx, `${size} · ${formatCount(r.node.files)} 个文件`, tw), tx, y + 10 + ih * 0.32 + 17);
+    centered(ctx, [...name.map((t): Line => [t, `500 13px ${FONT_UI}`, ink, 17]),
+      [fit(ctx, `${size} · ${formatCount(r.node.files)} 个文件`, w - 16), `400 12px ${FONT_UI}`, sub, 16]], cx, top + ih + 8);
     return;
   }
-  // 中块：名称 + 容量，左上
-  ctx.font = `500 12px ${FONT_UI}`;
-  ctx.fillStyle = ink;
-  const t = fit(ctx, r.node.name, w - 14);
-  if (t) ctx.fillText(t, x + 7, y + 14);
-  ctx.font = `400 11px ${FONT_UI}`;
-  ctx.fillStyle = sub;
-  ctx.fillText(fit(ctx, size, w - 14), x + 7, y + 29);
+
+  // 中块：名称折行（按高度最多 3 行）+ 容量，整体居中
+  ctx.font = fName;
+  const name = wrap(ctx, r.node.name, w - 12, Math.max(1, Math.min(3, Math.floor((h - 8 - 15) / 15))));
+  const lines: Line[] = [...name.map((t): Line => [t, fName, ink, 15]), [size, fSub, sub, 15]];
+  centered(ctx, lines, cx, y + (h - lines.length * 15) / 2);
 }
 
 function draw(cv: HTMLCanvasElement, rects: LRect[], fills: string[], p: Palette, W: number, H: number) {
@@ -174,7 +209,7 @@ function draw(cv: HTMLCanvasElement, rects: LRect[], fills: string[], p: Palette
   ctx.fillRect(0, 0, W, H);
   ctx.textBaseline = "middle";
   const dark = p.mode === "dark";
-  const dirLine = dark ? "rgba(255,255,255,.30)" : "rgba(16,20,30,.34)";
+  const dirLine = dark ? "rgba(255,255,255,.10)" : "rgba(16,20,30,.10)";
   for (let i = 0; i < rects.length; i++) {
     const r = rects[i], c = fills[i];
     const { x, y, w, h } = r;
@@ -207,13 +242,12 @@ function draw(cv: HTMLCanvasElement, rects: LRect[], fills: string[], p: Palette
     }
     label(ctx, r, c);
   }
-  // 目录边界：第一层 2px，更深 1px，比文件间分隔线明显
+  // 目录边界：1px 极淡描边（层级主要靠目录底色、标题栏和块间缝隙区分，描边只是轻轻收一下边）
   ctx.strokeStyle = dirLine;
+  ctx.lineWidth = 1;
   for (const r of rects) {
     if (r.kind !== "dir") continue;
-    const lw = r.depth === 1 ? 2 : 1;
-    ctx.lineWidth = lw;
-    ctx.strokeRect(r.x + lw / 2, r.y + lw / 2, r.w - lw, r.h - lw);
+    ctx.strokeRect(r.x + 0.5, r.y + 0.5, r.w - 1, r.h - 1);
   }
 }
 
