@@ -67,47 +67,101 @@ function computeFills(rects: LRect[], cm: ColorMode, p: Palette): string[] {
 // 按面积分级：大块 = 图形 + 名称 + 容量；中块 = 名称 + 容量；小块 = 名称或后缀；更小 = 纯色块
 const BIG = { w: 120, h: 100 }, MID = { w: 80, h: 50 }, SMALL = { w: 40, h: 20 };
 
+// 大块里的文件图标（与列表图标同一形状）：浅色纸张 + 折角 + 深色标签里的白色类型图形，尺寸按 32×40 设计
+const PAPER = new Path2D("M5 1.5h15.5L29 10v26.5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-33a2 2 0 0 1 2-2z");
+const FOLD = new Path2D("M20.5 1.5V8a2 2 0 0 0 2 2H29z");
+function drawFileIcon(ctx: CanvasRenderingContext2D, x: number, y: number, h: number, c: string, ext: string | undefined) {
+  const k = kindOf(ext), s = h / 40;
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(s, s);
+  ctx.fillStyle = shade(c, 0.86);
+  ctx.fill(PAPER);
+  ctx.fillStyle = shade(c, 0.55);
+  ctx.fill(FOLD);
+  ctx.fillStyle = shade(c, -0.12);
+  rr(ctx, 6, 16.5, 20, 14, 3);
+  ctx.fill();
+  const g = glyphPath(k);
+  if (g) {
+    ctx.translate(16 - 6, 23.5 - 6);
+    ctx.scale(0.5, 0.5);
+    ctx.fillStyle = "#fff";
+    ctx.fill(g, "evenodd");
+  } else {
+    ctx.fillStyle = "#fff";
+    ctx.font = `700 6.5px ${FONT_UI}`;
+    ctx.textAlign = "center";
+    ctx.fillText(tagOf(ext), 16, 23.8);
+  }
+  ctx.restore();
+}
+function drawFolderIcon(ctx: CanvasRenderingContext2D, x: number, y: number, h: number, c: string) {
+  const s = h / 24;
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(s, s);
+  ctx.fillStyle = shade(c, 0.8);
+  ctx.fill(folderGlyphPath());
+  ctx.restore();
+}
+
 function label(ctx: CanvasRenderingContext2D, r: LRect, c: string) {
   const { x, y, w, h } = r;
   if (w < SMALL.w || h < SMALL.h) return;
   const darkText = luminance(c) > 0.6;
-  const ink = darkText ? "rgba(17,20,28,.88)" : "rgba(255,255,255,.95)";
-  const sub = darkText ? "rgba(17,20,28,.58)" : "rgba(255,255,255,.72)";
+  const ink = darkText ? "rgba(17,20,28,.88)" : "rgba(255,255,255,.96)";
+  const sub = darkText ? "rgba(17,20,28,.58)" : "rgba(255,255,255,.74)";
   const isFile = r.kind === "leaf";
+  // 小块：一行名称，放不下时显示后缀
   if (w < MID.w || h < MID.h) {
     ctx.font = `500 11px ${FONT_UI}`;
     ctx.fillStyle = ink;
     let t = fit(ctx, r.node.name, w - 10);
-    if (isFile && t.length < 6) t = fit(ctx, tagOf(r.node.ext), w - 10); // 名字放不下时显示后缀
-    if (t) ctx.fillText(t, x + 5, y + Math.min(h / 2, 12));
+    if (isFile && t.length < 6) t = fit(ctx, tagOf(r.node.ext), w - 10);
+    if (t) ctx.fillText(t, x + 6, y + Math.min(h / 2, 13));
     return;
   }
-  ctx.font = `500 11px ${FONT_UI}`;
+  const size = formatBytes(r.node.alloc);
+  // 大块文件：图标居中，名称与容量居中放在下面
+  if (isFile && w >= BIG.w && h >= BIG.h) {
+    const ih = Math.round(Math.max(30, Math.min(72, (h - 52) * 0.55, (w - 24) * 0.75)));
+    const iw = (ih * 32) / 40;
+    const block = ih + 10 + 16 + 15;
+    const top = y + Math.max(8, (h - block) / 2);
+    const cx = x + w / 2;
+    drawFileIcon(ctx, cx - iw / 2, top, ih, c, r.node.ext);
+    ctx.textAlign = "center";
+    ctx.font = `500 13px ${FONT_UI}`;
+    ctx.fillStyle = ink;
+    ctx.fillText(fit(ctx, r.node.name, w - 16), cx, top + ih + 18);
+    ctx.font = `400 12px ${FONT_UI}`;
+    ctx.fillStyle = sub;
+    ctx.fillText(fit(ctx, size, w - 16), cx, top + ih + 34);
+    ctx.textAlign = "start";
+    return;
+  }
+  // 大块未展开目录：文件夹图标在左，名称、容量、文件数在右
+  if (!isFile && w >= BIG.w && h >= BIG.h) {
+    const ih = Math.round(Math.max(28, Math.min(48, h * 0.3, w * 0.25)));
+    drawFolderIcon(ctx, x + 10, y + 10, ih, c);
+    const tx = x + 16 + ih, tw = w - (tx - x) - 8;
+    ctx.font = `500 13px ${FONT_UI}`;
+    ctx.fillStyle = ink;
+    ctx.fillText(fit(ctx, r.node.name, tw), tx, y + 10 + ih * 0.32);
+    ctx.font = `400 12px ${FONT_UI}`;
+    ctx.fillStyle = sub;
+    ctx.fillText(fit(ctx, `${size} · ${formatCount(r.node.files)} 个文件`, tw), tx, y + 10 + ih * 0.32 + 17);
+    return;
+  }
+  // 中块：名称 + 容量，左上
+  ctx.font = `500 12px ${FONT_UI}`;
   ctx.fillStyle = ink;
-  const t = fit(ctx, r.node.name, w - 12);
-  if (t) ctx.fillText(t, x + 6, y + 12);
-  ctx.font = `400 10.5px ${FONT_UI}`;
+  const t = fit(ctx, r.node.name, w - 14);
+  if (t) ctx.fillText(t, x + 7, y + 14);
+  ctx.font = `400 11px ${FONT_UI}`;
   ctx.fillStyle = sub;
-  ctx.fillText(fit(ctx, formatBytes(r.node.alloc), w - 12), x + 6, y + 26);
-  if (w < BIG.w || h < BIG.h) return;
-  // 大块：类型图形直接融入色块（无底板），下面一行小字写后缀 / 文件数
-  const path = isFile ? glyphPath(kindOf(r.node.ext)) : folderGlyphPath();
-  if (!path) return;
-  const top = y + 36, bottom = y + h - 10;
-  const s = Math.max(24, Math.min(64, Math.min(w - 24, bottom - top - 18) * 0.5));
-  const cx = x + w / 2, cy = (top + bottom) / 2 - 7;
-  ctx.save();
-  ctx.translate(cx - s / 2, cy - s / 2);
-  ctx.scale(s / 24, s / 24);
-  ctx.fillStyle = darkText ? "rgba(17,20,28,.30)" : "rgba(255,255,255,.5)";
-  ctx.fill(path, "evenodd");
-  ctx.restore();
-  ctx.font = `600 10.5px ${FONT_UI}`;
-  ctx.fillStyle = sub;
-  ctx.textAlign = "center";
-  const cap = isFile ? tagOf(r.node.ext) : `${formatCount(r.node.files)} 个文件`;
-  ctx.fillText(fit(ctx, cap, w - 16), cx, cy + s / 2 + 11);
-  ctx.textAlign = "start";
+  ctx.fillText(fit(ctx, size, w - 14), x + 7, y + 29);
 }
 
 function draw(cv: HTMLCanvasElement, rects: LRect[], fills: string[], p: Palette, W: number, H: number) {
@@ -143,13 +197,13 @@ function draw(cv: HTMLCanvasElement, rects: LRect[], fills: string[], p: Palette
       }
       continue;
     }
-    // 文件：整块填色，块间用同色相的深一点细线分隔（不再是白色缝隙）
+    // 文件 / 未展开目录：圆角色块，块间留 1px 缝，缝里露出所在目录的底色（不是白线）
     ctx.fillStyle = c;
-    ctx.fillRect(x, y, w, h);
-    if (w > 2 && h > 2) {
-      ctx.lineWidth = 1;
-      ctx.strokeStyle = r.kind === "more" ? dirLine : shade(c, dark ? -0.45 : -0.16);
-      ctx.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
+    if (w > 6 && h > 6) {
+      rr(ctx, x + 1, y + 1, w - 2, h - 2, Math.min(4, (Math.min(w, h) - 2) / 4));
+      ctx.fill();
+    } else {
+      ctx.fillRect(x, y, w, h);
     }
     label(ctx, r, c);
   }
